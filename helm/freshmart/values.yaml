@@ -1,0 +1,62 @@
+frontend:
+  replicaCount: 2
+  image:
+    repository: freshmart-frontend
+    tag: "1.0.0"
+    pullPolicy: IfNotPresent
+  service:
+    name: frontend
+    type: NodePort
+    port: 80
+    nodePort: 30080
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+
+backend:
+  replicaCount: 2
+  image:
+    repository: freshmart-backend
+    tag: "1.0.0"
+    pullPolicy: IfNotPresent
+  service:
+    name: backend
+    type: ClusterIP
+    port: 5000
+  env:
+    port: "5000"
+    storageMode: "postgres"
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 300m
+      memory: 256Mi
+
+postgres:
+  image:
+    repository: postgres
+    tag: "16-alpine"
+    pullPolicy: IfNotPresent
+  service:
+    name: postgres
+    port: 5432
+  auth:
+    database: freshmart
+    username: freshmart
+    password: freshmart123
+  persistence:
+    enabled: true
+    size: 1Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi

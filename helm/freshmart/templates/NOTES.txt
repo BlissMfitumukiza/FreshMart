@@ -1,0 +1,10 @@
+FreshMart Supermarket Management System has been deployed!
+
+Release: {{ .Release.Name }}
+Namespace: {{ .Release.Namespace }}
+
+To access the FreshMart web application on Minikube:
+  minikube service {{ .Values.frontend.service.name }} -n {{ .Release.Namespace }} --url
+
+Or port-forward locally:
+  kubectl port-forward -n {{ .Release.Namespace }} svc/{{ .Values.frontend.service.name }} 8888:80

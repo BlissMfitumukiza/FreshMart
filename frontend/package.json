@@ -1,0 +1,27 @@
+{
+  "name": "freshmart-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5173",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "test": "vitest run",
+    "lint:sast": "eslint src tests",
+    "sast": "npm run lint:sast && npm audit --omit=dev --audit-level=high"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "eslint": "^9.17.0",
+    "eslint-plugin-react": "^7.37.2",
+    "eslint-plugin-security": "^3.0.1",
+    "vite": "^5.4.11",
+    "vitest": "^2.1.8"
+  }
+}
