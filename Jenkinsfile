@@ -10,6 +10,14 @@ def runCmd(String command) {
   }
 }
 
+def composeCmd(String args) {
+  if (isUnix()) {
+    sh "docker compose ${args}"
+  } else {
+    runCmd("docker-compose ${args}")
+  }
+}
+
 pipeline {
   agent any
 
@@ -95,7 +103,7 @@ pipeline {
     stage('Integration Tests (PostgreSQL)') {
       steps {
         script {
-          runCmd('docker compose -p freshmart up -d postgres --wait')
+          composeCmd('-p freshmart up -d postgres --wait')
           dir('backend') {
             if (isUnix()) {
               sh '''
@@ -152,7 +160,7 @@ pipeline {
         expression { return params.DEPLOY_TO_SYSTEM != false }
       }
       steps {
-        runCmd('docker compose -p freshmart up -d --wait')
+        composeCmd('-p freshmart up -d --wait')
         script {
           if (isUnix()) {
             sh 'curl -fsS http://localhost:3000/api/health'
