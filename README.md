@@ -10,9 +10,19 @@ Supermarket management platform for FreshMart's three Kigali branches (**Kigali 
 
 ## Project Structure
 
-- `frontend/` — React + Vite web application
-- `backend/` — Node.js + Express REST API (`pg` for PostgreSQL, with standalone memory fallback for local dev/unit tests)
+- `frontend/` — React + Vite web application (Login, Admin Dashboard, Branch Dashboard, Charts, POS, Inventory, Suppliers, Loyalty, Reports)
+- `backend/` — Node.js + Express REST API with JWT authentication, role-based access control (`admin`, `manager`, `cashier`), and `pg` PostgreSQL store
 - `database/` — PostgreSQL schema and seed script (`init.sql`)
+
+## Seeded Accounts (RBAC & Branch Isolation)
+
+| Role | Branch Scope | Email | Password |
+|---|---|---|---|
+| `admin` | All Kigali branches + User/Branch management | `admin@freshmart.rw` | `Admin@123` |
+| `manager` | FreshMart Kigali Heights (`KGL-HT`) | `kigaliheights@freshmart.rw` | `Branch@123` |
+| `manager` | FreshMart Kimironko (`KGL-KM`) | `kimironko@freshmart.rw` | `Branch@123` |
+| `manager` | FreshMart Nyabugogo (`KGL-NY`) | `nyabugogo@freshmart.rw` | `Branch@123` |
+| `cashier` | FreshMart Kigali Heights (`POS` & `Loyalty`) | `cashier.ht@freshmart.rw` | `Cashier@123` |
 
 ## Local Development
 

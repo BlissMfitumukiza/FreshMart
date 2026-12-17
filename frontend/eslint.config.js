@@ -21,6 +21,7 @@ export default [
       globals: {
         window: 'readonly',
         document: 'readonly',
+        localStorage: 'readonly',
         fetch: 'readonly',
         URLSearchParams: 'readonly',
         console: 'readonly'

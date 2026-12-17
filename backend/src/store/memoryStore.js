@@ -1,7 +1,21 @@
+const bcrypt = require('bcryptjs');
+
 function computeTier(points) {
   if (points >= 1000) return 'Gold';
   if (points >= 300) return 'Silver';
   return 'Bronze';
+}
+
+function summarizePayments(salesList) {
+  const map = new Map();
+  for (const s of salesList) {
+    const method = s.paymentMethod || 'Cash';
+    const current = map.get(method) || { method, count: 0, amount: 0 };
+    current.count += 1;
+    current.amount += Number(s.totalAmount || 0);
+    map.set(method, current);
+  }
+  return Array.from(map.values()).sort((a, b) => b.amount - a.amount);
 }
 
 function createMemoryStore() {
@@ -9,6 +23,54 @@ function createMemoryStore() {
     { id: 1, code: 'KGL-HT', name: 'FreshMart Kigali Heights', location: 'KG 7 Ave, Kimihurura, Kigali', phone: '+250 788 100 101' },
     { id: 2, code: 'KGL-KM', name: 'FreshMart Kimironko', location: 'KG 11 Ave, Kimironko, Kigali', phone: '+250 788 100 102' },
     { id: 3, code: 'KGL-NY', name: 'FreshMart Nyabugogo', location: 'KN 1 Rd, Nyabugogo, Kigali', phone: '+250 788 100 103' }
+  ];
+
+  const users = [
+    {
+      id: 1,
+      fullName: 'FreshMart System Admin',
+      email: 'admin@freshmart.rw',
+      passwordHash: '$2a$10$pgijB7bitLrffQd4DRcMV.4z9U.PSLcNg1a2VbHTO2UKkMulcPe0K',
+      role: 'admin',
+      branchId: null,
+      isActive: true
+    },
+    {
+      id: 2,
+      fullName: 'Aline Mukamana (Kigali Heights)',
+      email: 'kigaliheights@freshmart.rw',
+      passwordHash: '$2a$10$pO7dqysxqBLhs1APfDUxe.nNIaoD/KKia4LXNeRV1iF/e.REj4wBi',
+      role: 'manager',
+      branchId: 1,
+      isActive: true
+    },
+    {
+      id: 3,
+      fullName: 'David Kayitare (Kimironko)',
+      email: 'kimironko@freshmart.rw',
+      passwordHash: '$2a$10$pO7dqysxqBLhs1APfDUxe.nNIaoD/KKia4LXNeRV1iF/e.REj4wBi',
+      role: 'manager',
+      branchId: 2,
+      isActive: true
+    },
+    {
+      id: 4,
+      fullName: 'Sandrine Uwimana (Nyabugogo)',
+      email: 'nyabugogo@freshmart.rw',
+      passwordHash: '$2a$10$pO7dqysxqBLhs1APfDUxe.nNIaoD/KKia4LXNeRV1iF/e.REj4wBi',
+      role: 'manager',
+      branchId: 3,
+      isActive: true
+    },
+    {
+      id: 5,
+      fullName: 'Jean Claude (Cashier Heights)',
+      email: 'cashier.ht@freshmart.rw',
+      passwordHash: '$2a$10$zjjmmoQR552.cyPJsSmryOgXnYD5nNNlDB9kVXC5XA6qh7Coau2n2',
+      role: 'cashier',
+      branchId: 1,
+      isActive: true
+    }
   ];
 
   const suppliers = [
@@ -87,10 +149,10 @@ function createMemoryStore() {
       customerId: 1,
       cashierName: 'Aline M.',
       paymentMethod: 'Mobile Money',
-      subtotal: 12800,
+      subtotal: 13000,
       discount: 0,
-      totalAmount: 12800,
-      pointsEarned: 25,
+      totalAmount: 13000,
+      pointsEarned: 26,
       pointsRedeemed: 0,
       createdAt: new Date().toISOString(),
       items: [
@@ -115,13 +177,46 @@ function createMemoryStore() {
       items: [
         { productId: 8, productName: 'Sulfo Cooking Oil 2L', quantity: 2, unitPrice: 6800, lineTotal: 13600 }
       ]
+    },
+    {
+      id: 3,
+      receiptNumber: 'RCP-2026-0003',
+      branchId: 3,
+      customerId: 4,
+      cashierName: 'Sandrine U.',
+      paymentMethod: 'Cash',
+      subtotal: 8800,
+      discount: 0,
+      totalAmount: 8800,
+      pointsEarned: 17,
+      pointsRedeemed: 0,
+      createdAt: new Date().toISOString(),
+      items: [
+        { productId: 3, productName: 'Rwanda Mountain Black Tea 250g', quantity: 4, unitPrice: 2200, lineTotal: 8800 }
+      ]
     }
   ];
 
+  let nextBranchId = branches.length + 1;
+  let nextUserId = users.length + 1;
   let nextProductId = products.length + 1;
   let nextCustomerId = customers.length + 1;
   let nextPoId = purchaseOrders.length + 1;
   let nextSaleId = sales.length + 1;
+
+  function toPublicUser(user) {
+    const branch = user.branchId ? branches.find((b) => b.id === user.branchId) : null;
+    return {
+      id: user.id,
+      fullName: user.fullName,
+      email: user.email,
+      role: user.role,
+      branchId: user.branchId,
+      branchName: branch ? branch.name : 'All Branches (HQ)',
+      branchCode: branch ? branch.code : 'HQ',
+      isActive: user.isActive
+    };
+  }
 
   return {
     mode: 'memory',
@@ -130,8 +225,124 @@ function createMemoryStore() {
       return { ok: true, storage: 'memory' };
     },
 
+    async findUserByEmail(email) {
+      const target = String(email || '').trim().toLowerCase();
+      const user = users.find((u) => u.email.toLowerCase() === target);
+      return user ? { ...user, ...toPublicUser(user) } : null;
+    },
+
+    async findUserById(id) {
+      const user = users.find((u) => u.id === Number(id));
+      return user ? toPublicUser(user) : null;
+    },
+
+    async listUsers() {
+      return users.map(toPublicUser);
+    },
+
+    async createUser({ fullName, email, password, role, branchId = null }) {
+      const normalizedEmail = String(email || '').trim().toLowerCase();
+      if (!fullName || !normalizedEmail || !password || !role) {
+        const err = new Error('fullName, email, password, and role are required');
+        err.statusCode = 400;
+        throw err;
+      }
+      if (!['admin', 'manager', 'cashier'].includes(role)) {
+        const err = new Error('Role must be admin, manager, or cashier');
+        err.statusCode = 400;
+        throw err;
+      }
+      if (users.some((u) => u.email.toLowerCase() === normalizedEmail)) {
+        const err = new Error('Email address is already registered');
+        err.statusCode = 409;
+        throw err;
+      }
+      const resolvedBranchId = role === 'admin' ? null : Number(branchId);
+      if (role !== 'admin' && !branches.some((b) => b.id === resolvedBranchId)) {
+        const err = new Error('Valid branchId is required for manager or cashier accounts');
+        err.statusCode = 400;
+        throw err;
+      }
+      const passwordHash = await bcrypt.hash(String(password), 10);
+      const user = {
+        id: nextUserId++,
+        fullName: String(fullName).trim(),
+        email: normalizedEmail,
+        passwordHash,
+        role,
+        branchId: resolvedBranchId,
+        isActive: true
+      };
+      users.push(user);
+      return toPublicUser(user);
+    },
+
+    async updateUser(id, { fullName, role, branchId, isActive, password }) {
+      const user = users.find((u) => u.id === Number(id));
+      if (!user) {
+        const err = new Error('User not found');
+        err.statusCode = 404;
+        throw err;
+      }
+      const nextRole = role || user.role;
+      if (!['admin', 'manager', 'cashier'].includes(nextRole)) {
+        const err = new Error('Invalid role');
+        err.statusCode = 400;
+        throw err;
+      }
+      const nextBranchId = nextRole === 'admin' ? null : (branchId !== undefined ? Number(branchId) : user.branchId);
+      if (nextRole !== 'admin' && !branches.some((b) => b.id === nextBranchId)) {
+        const err = new Error('Valid branchId is required for non-admin users');
+        err.statusCode = 400;
+        throw err;
+      }
+      if (fullName !== undefined) user.fullName = String(fullName).trim();
+      user.role = nextRole;
+      user.branchId = nextBranchId;
+      if (isActive !== undefined) user.isActive = Boolean(isActive);
+      if (password) user.passwordHash = await bcrypt.hash(String(password), 10);
+      return toPublicUser(user);
+    },
+
+    async deleteUser(id) {
+      const idx = users.findIndex((u) => u.id === Number(id));
+      if (idx === -1) {
+        const err = new Error('User not found');
+        err.statusCode = 404;
+        throw err;
+      }
+      const [removed] = users.splice(idx, 1);
+      return toPublicUser(removed);
+    },
+
     async getBranches() {
       return branches.map((b) => ({ ...b }));
+    },
+
+    async createBranch({ code, name, location, phone }) {
+      const cleanCode = String(code || '').trim().toUpperCase();
+      if (!cleanCode || !name || !location || !phone) {
+        const err = new Error('code, name, location, and phone are required');
+        err.statusCode = 400;
+        throw err;
+      }
+      if (branches.some((b) => b.code.toUpperCase() === cleanCode)) {
+        const err = new Error('Branch code already exists');
+        err.statusCode = 409;
+        throw err;
+      }
+      const branch = {
+        id: nextBranchId++,
+        code: cleanCode,
+        name: String(name).trim(),
+        location: String(location).trim(),
+        phone: String(phone).trim()
+      };
+      branches.push(branch);
+      for (const p of products) {
+        inventory.push({ branchId: branch.id, productId: p.id, quantity: 20 });
+      }
+      return { ...branch };
     },
 
     async getInventory(branchId) {
@@ -279,11 +490,16 @@ function createMemoryStore() {
       return po;
     },
 
-    async receivePurchaseOrder(poId) {
+    async receivePurchaseOrder(poId, expectedBranchId = null) {
       const po = purchaseOrders.find((p) => p.id === Number(poId));
       if (!po) {
         const err = new Error('Purchase order not found');
         err.statusCode = 404;
+        throw err;
+      }
+      if (expectedBranchId && po.branchId !== Number(expectedBranchId)) {
+        const err = new Error('Forbidden: purchase order belongs to another branch');
+        err.statusCode = 403;
         throw err;
       }
       if (po.status === 'RECEIVED') {
@@ -356,7 +572,6 @@ function createMemoryStore() {
           err.statusCode = 400;
           throw err;
         }
-        // 1 point = 10 RWF discount, capped at subtotal
         const maxDiscountPoints = Math.floor(subtotal / 10);
         pointsRedeemed = Math.min(requestedRedeem, maxDiscountPoints);
         discount = pointsRedeemed * 10;
@@ -365,7 +580,6 @@ function createMemoryStore() {
       const totalAmount = Math.max(0, subtotal - discount);
       const pointsEarned = customer ? Math.floor(totalAmount / 500) : 0;
 
-      // Apply inventory deductions and customer points
       for (const item of resolvedItems) {
         const inv = inventory.find((i) => i.branchId === bId && i.productId === item.productId);
         inv.quantity -= item.quantity;
@@ -447,6 +661,7 @@ function createMemoryStore() {
           averageBasket
         },
         topProducts,
+        paymentBreakdown: summarizePayments(filtered),
         branchBreakdown,
         recentSales: filtered
           .slice()
@@ -461,8 +676,72 @@ function createMemoryStore() {
             };
           })
       };
+    },
+
+    async getBranchDashboard(branchId, date) {
+      const bId = Number(branchId);
+      const branch = branches.find((b) => b.id === bId);
+      if (!branch) {
+        const err = new Error('Branch not found');
+        err.statusCode = 404;
+        throw err;
+      }
+      const [report, branchInv, branchOrders] = await Promise.all([
+        this.getSalesReport({ branchId: bId, date }),
+        this.getInventory(bId),
+        this.getPurchaseOrders(bId)
+      ]);
+      const lowStockItems = branchInv.filter((i) => i.lowStock);
+      const pendingOrdersCount = branchOrders.filter((o) => o.status === 'PENDING').length;
+
+      return {
+        branch,
+        date: report.date,
+        summary: {
+          ...report.summary,
+          totalProducts: branchInv.length,
+          lowStockCount: lowStockItems.length,
+          pendingOrdersCount
+        },
+        topProducts: report.topProducts,
+        paymentBreakdown: report.paymentBreakdown,
+        lowStockItems,
+        recentSales: report.recentSales.slice(0, 8)
+      };
+    },
+
+    async getAdminDashboard(date) {
+      const report = await this.getSalesReport({ date });
+      const lowStockAlerts = [];
+      for (const b of branches) {
+        const inv = await this.getInventory(b.id);
+        for (const item of inv) {
+          if (item.lowStock) {
+            lowStockAlerts.push({ ...item, branchName: b.name, branchCode: b.code });
+          }
+        }
+      }
+      const pendingOrdersCount = purchaseOrders.filter((o) => o.status === 'PENDING').length;
+      const activeUsersCount = users.filter((u) => u.isActive).length;
+
+      return {
+        date: report.date,
+        summary: {
+          ...report.summary,
+          totalBranches: branches.length,
+          totalProducts: products.length,
+          lowStockCount: lowStockAlerts.length,
+          pendingOrdersCount,
+          activeUsersCount
+        },
+        branchPerformance: report.branchBreakdown,
+        topProducts: report.topProducts,
+        paymentBreakdown: report.paymentBreakdown,
+        lowStockAlerts: lowStockAlerts.slice(0, 12),
+        recentSales: report.recentSales.slice(0, 10)
+      };
     }
   };
 }
 
-module.exports = { createMemoryStore, computeTier };
+module.exports = { createMemoryStore, computeTier, summarizePayments };

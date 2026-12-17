@@ -14,14 +14,16 @@ export default function ReportsView({ branch, report, allBranchesView, onToggleS
             <h2>Daily Sales Report — {allBranchesView ? 'All Kigali Branches' : branch?.name}</h2>
             <p className="muted">Trading Date: {date}</p>
           </div>
-          <label className="checkbox-label">
-            <input
-              type="checkbox"
-              checked={allBranchesView}
-              onChange={(e) => onToggleScope(e.target.checked)}
-            />
-            Combine all 3 branches
-          </label>
+          {onToggleScope && (
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
+                checked={allBranchesView}
+                onChange={(e) => onToggleScope(e.target.checked)}
+              />
+              Combine all 3 branches
+            </label>
+          )}
         </div>
 
         <div className="kpi-grid">

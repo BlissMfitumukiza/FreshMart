@@ -1,7 +1,42 @@
+const bcrypt = require('bcryptjs');
 const { createPool } = require('../config/db');
-const { computeTier } = require('./memoryStore');
+const { computeTier, summarizePayments } = require('./memoryStore');
 
 function createPostgresStore(pool = createPool()) {
+  let schemaInitPromise = null;
+
+  async function ensureAuthSchema() {
+    if (!schemaInitPromise) {
+      schemaInitPromise = (async () => {
+        await pool.query(`
+          CREATE TABLE IF NOT EXISTS users (
+            id SERIAL PRIMARY KEY,
+            full_name VARCHAR(120) NOT NULL,
+            email VARCHAR(150) UNIQUE NOT NULL,
+            password_hash VARCHAR(255) NOT NULL,
+            role VARCHAR(20) NOT NULL CHECK (role IN ('admin', 'manager', 'cashier')),
+            branch_id INTEGER REFERENCES branches(id) ON DELETE SET NULL,
+            is_active BOOLEAN NOT NULL DEFAULT TRUE,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+          )
+        `);
+        await pool.query(`
+          INSERT INTO users (full_name, email, password_hash, role, branch_id, is_active) VALUES
+            ('FreshMart System Admin', 'admin@freshmart.rw', '$2a$10$pgijB7bitLrffQd4DRcMV.4z9U.PSLcNg1a2VbHTO2UKkMulcPe0K', 'admin', NULL, TRUE),
+            ('Aline Mukamana (Kigali Heights)', 'kigaliheights@freshmart.rw', '$2a$10$pO7dqysxqBLhs1APfDUxe.nNIaoD/KKia4LXNeRV1iF/e.REj4wBi', 'manager', 1, TRUE),
+            ('David Kayitare (Kimironko)', 'kimironko@freshmart.rw', '$2a$10$pO7dqysxqBLhs1APfDUxe.nNIaoD/KKia4LXNeRV1iF/e.REj4wBi', 'manager', 2, TRUE),
+            ('Sandrine Uwimana (Nyabugogo)', 'nyabugogo@freshmart.rw', '$2a$10$pO7dqysxqBLhs1APfDUxe.nNIaoD/KKia4LXNeRV1iF/e.REj4wBi', 'manager', 3, TRUE),
+            ('Jean Claude (Cashier Heights)', 'cashier.ht@freshmart.rw', '$2a$10$zjjmmoQR552.cyPJsSmryOgXnYD5nNNlDB9kVXC5XA6qh7Coau2n2', 'cashier', 1, TRUE)
+          ON CONFLICT (email) DO NOTHING
+        `);
+      })().catch((err) => {
+        schemaInitPromise = null;
+        throw err;
+      });
+    }
+    return schemaInitPromise;
+  }
+
   async function withTransaction(fn) {
     const client = await pool.connect();
     try {
@@ -17,13 +52,142 @@ function createPostgresStore(pool = createPool()) {
     }
   }
 
+  const userSelectFields = `
+    u.id, u.full_name AS "fullName", u.email, u.role,
+    u.branch_id AS "branchId", u.is_active AS "isActive",
+    COALESCE(b.name, 'All Branches (HQ)') AS "branchName",
+    COALESCE(b.code, 'HQ') AS "branchCode"
+  `;
+
   return {
     mode: 'postgres',
     pool,
 
     async checkHealth() {
       await pool.query('SELECT 1');
+      await ensureAuthSchema();
       return { ok: true, storage: 'postgres' };
+    },
+
+    async findUserByEmail(email) {
+      await ensureAuthSchema();
+      const { rows } = await pool.query(
+        `SELECT ${userSelectFields}, u.password_hash AS "passwordHash"
+         FROM users u
+         LEFT JOIN branches b ON b.id = u.branch_id
+         WHERE LOWER(u.email) = LOWER($1)`,
+        [String(email || '').trim()]
+      );
+      return rows[0] || null;
+    },
+
+    async findUserById(id) {
+      await ensureAuthSchema();
+      const { rows } = await pool.query(
+        `SELECT ${userSelectFields}
+         FROM users u
+         LEFT JOIN branches b ON b.id = u.branch_id
+         WHERE u.id = $1`,
+        [Number(id)]
+      );
+      return rows[0] || null;
+    },
+
+    async listUsers() {
+      await ensureAuthSchema();
+      const { rows } = await pool.query(
+        `SELECT ${userSelectFields}
+         FROM users u
+         LEFT JOIN branches b ON b.id = u.branch_id
+         ORDER BY u.id ASC`
+      );
+      return rows;
+    },
+
+    async createUser({ fullName, email, password, role, branchId = null }) {
+      await ensureAuthSchema();
+      const normalizedEmail = String(email || '').trim().toLowerCase();
+      if (!fullName || !normalizedEmail || !password || !role) {
+        const err = new Error('fullName, email, password, and role are required');
+        err.statusCode = 400;
+        throw err;
+      }
+      if (!['admin', 'manager', 'cashier'].includes(role)) {
+        const err = new Error('Role must be admin, manager, or cashier');
+        err.statusCode = 400;
+        throw err;
+      }
+      const existing = await pool.query('SELECT id FROM users WHERE LOWER(email) = LOWER($1)', [normalizedEmail]);
+      if (existing.rows.length > 0) {
+        const err = new Error('Email address is already registered');
+        err.statusCode = 409;
+        throw err;
+      }
+      const resolvedBranchId = role === 'admin' ? null : Number(branchId);
+      if (role !== 'admin') {
+        const branchCheck = await pool.query('SELECT id FROM branches WHERE id = $1', [resolvedBranchId]);
+        if (branchCheck.rows.length === 0) {
+          const err = new Error('Valid branchId is required for manager or cashier accounts');
+          err.statusCode = 400;
+          throw err;
+        }
+      }
+      const passwordHash = await bcrypt.hash(String(password), 10);
+      const { rows } = await pool.query(
+        `INSERT INTO users (full_name, email, password_hash, role, branch_id, is_active)
+         VALUES ($1, $2, $3, $4, $5, TRUE)
+         RETURNING id`,
+        [String(fullName).trim(), normalizedEmail, passwordHash, role, resolvedBranchId]
+      );
+      return this.findUserById(rows[0].id);
+    },
+
+    async updateUser(id, { fullName, role, branchId, isActive, password }) {
+      await ensureAuthSchema();
+      const { rows: existingRows } = await pool.query('SELECT * FROM users WHERE id = $1', [Number(id)]);
+      if (existingRows.length === 0) {
+        const err = new Error('User not found');
+        err.statusCode = 404;
+        throw err;
+      }
+      const current = existingRows[0];
+      const nextRole = role || current.role;
+      if (!['admin', 'manager', 'cashier'].includes(nextRole)) {
+        const err = new Error('Invalid role');
+        err.statusCode = 400;
+        throw err;
+      }
+      const nextBranchId = nextRole === 'admin' ? null : (branchId !== undefined ? Number(branchId) : current.branch_id);
+      if (nextRole !== 'admin') {
+        const branchCheck = await pool.query('SELECT id FROM branches WHERE id = $1', [nextBranchId]);
+        if (branchCheck.rows.length === 0) {
+          const err = new Error('Valid branchId is required for non-admin users');
+          err.statusCode = 400;
+          throw err;
+        }
+      }
+      const nextName = fullName !== undefined ? String(fullName).trim() : current.full_name;
+      const nextActive = isActive !== undefined ? Boolean(isActive) : current.is_active;
+      const nextHash = password ? await bcrypt.hash(String(password), 10) : current.password_hash;
+
+      await pool.query(
+        `UPDATE users SET full_name = $1, role = $2, branch_id = $3, is_active = $4, password_hash = $5
+         WHERE id = $6`,
+        [nextName, nextRole, nextBranchId, nextActive, nextHash, current.id]
+      );
+      return this.findUserById(current.id);
+    },
+
+    async deleteUser(id) {
+      await ensureAuthSchema();
+      const existing = await this.findUserById(id);
+      if (!existing) {
+        const err = new Error('User not found');
+        err.statusCode = 404;
+        throw err;
+      }
+      await pool.query('DELETE FROM users WHERE id = $1', [Number(id)]);
+      return existing;
     },
 
     async getBranches() {
@@ -31,6 +195,37 @@ function createPostgresStore(pool = createPool()) {
         'SELECT id, code, name, location, phone FROM branches ORDER BY id ASC'
       );
       return rows;
+    },
+
+    async createBranch({ code, name, location, phone }) {
+      const cleanCode = String(code || '').trim().toUpperCase();
+      if (!cleanCode || !name || !location || !phone) {
+        const err = new Error('code, name, location, and phone are required');
+        err.statusCode = 400;
+        throw err;
+      }
+      return withTransaction(async (client) => {
+        const existing = await client.query('SELECT id FROM branches WHERE UPPER(code) = UPPER($1)', [cleanCode]);
+        if (existing.rows.length > 0) {
+          const err = new Error('Branch code already exists');
+          err.statusCode = 409;
+          throw err;
+        }
+        const { rows } = await client.query(
+          `INSERT INTO branches (code, name, location, phone)
+           VALUES ($1, $2, $3, $4)
+           RETURNING id, code, name, location, phone`,
+          [cleanCode, String(name).trim(), String(location).trim(), String(phone).trim()]
+        );
+        const branch = rows[0];
+        await client.query(
+          `INSERT INTO branch_inventory (branch_id, product_id, quantity)
+           SELECT $1, id, 20 FROM products
+           ON CONFLICT (branch_id, product_id) DO NOTHING`,
+          [branch.id]
+        );
+        return branch;
+      });
     },
 
     async getInventory(branchId) {
@@ -207,7 +402,7 @@ function createPostgresStore(pool = createPool()) {
       return rows[0];
     },
 
-    async receivePurchaseOrder(poId) {
+    async receivePurchaseOrder(poId, expectedBranchId = null) {
       return withTransaction(async (client) => {
         const { rows } = await client.query(
           'SELECT * FROM purchase_orders WHERE id = $1 FOR UPDATE',
@@ -219,6 +414,11 @@ function createPostgresStore(pool = createPool()) {
           throw err;
         }
         const po = rows[0];
+        if (expectedBranchId && Number(po.branch_id) !== Number(expectedBranchId)) {
+          const err = new Error('Forbidden: purchase order belongs to another branch');
+          err.statusCode = 403;
+          throw err;
+        }
         if (po.status === 'RECEIVED') {
           const err = new Error('Purchase order already received');
           err.statusCode = 409;
@@ -420,8 +620,82 @@ function createPostgresStore(pool = createPool()) {
         date: targetDate,
         summary: { totalRevenue, totalDiscounts, transactionCount, averageBasket },
         topProducts,
+        paymentBreakdown: summarizePayments(recentSales),
         branchBreakdown,
         recentSales
+      };
+    },
+
+    async getBranchDashboard(branchId, date) {
+      const bId = Number(branchId);
+      const { rows: branchRows } = await pool.query(
+        'SELECT id, code, name, location, phone FROM branches WHERE id = $1',
+        [bId]
+      );
+      if (branchRows.length === 0) {
+        const err = new Error('Branch not found');
+        err.statusCode = 404;
+        throw err;
+      }
+      const [report, branchInv, branchOrders] = await Promise.all([
+        this.getSalesReport({ branchId: bId, date }),
+        this.getInventory(bId),
+        this.getPurchaseOrders(bId)
+      ]);
+      const lowStockItems = branchInv.filter((i) => i.lowStock);
+      const pendingOrdersCount = branchOrders.filter((o) => o.status === 'PENDING').length;
+
+      return {
+        branch: branchRows[0],
+        date: report.date,
+        summary: {
+          ...report.summary,
+          totalProducts: branchInv.length,
+          lowStockCount: lowStockItems.length,
+          pendingOrdersCount
+        },
+        topProducts: report.topProducts,
+        paymentBreakdown: report.paymentBreakdown,
+        lowStockItems,
+        recentSales: report.recentSales.slice(0, 8)
+      };
+    },
+
+    async getAdminDashboard(date) {
+      await ensureAuthSchema();
+      const [report, branchesList, productsRes, lowStockRes, pendingRes, usersRes] = await Promise.all([
+        this.getSalesReport({ date }),
+        this.getBranches(),
+        pool.query('SELECT COUNT(*)::int AS cnt FROM products'),
+        pool.query(
+          `SELECT p.id, p.sku, p.name, p.category, p.reorder_level AS "reorderLevel",
+                  bi.quantity, b.id AS "branchId", b.name AS "branchName", b.code AS "branchCode"
+           FROM branch_inventory bi
+           JOIN products p ON p.id = bi.product_id
+           JOIN branches b ON b.id = bi.branch_id
+           WHERE bi.quantity <= p.reorder_level
+           ORDER BY bi.quantity ASC
+           LIMIT 12`
+        ),
+        pool.query("SELECT COUNT(*)::int AS cnt FROM purchase_orders WHERE status = 'PENDING'"),
+        pool.query('SELECT COUNT(*)::int AS cnt FROM users WHERE is_active = TRUE')
+      ]);
+
+      return {
+        date: report.date,
+        summary: {
+          ...report.summary,
+          totalBranches: branchesList.length,
+          totalProducts: productsRes.rows[0].cnt,
+          lowStockCount: lowStockRes.rows.length,
+          pendingOrdersCount: pendingRes.rows[0].cnt,
+          activeUsersCount: usersRes.rows[0].cnt
+        },
+        branchPerformance: report.branchBreakdown,
+        topProducts: report.topProducts,
+        paymentBreakdown: report.paymentBreakdown,
+        lowStockAlerts: lowStockRes.rows,
+        recentSales: report.recentSales.slice(0, 10)
       };
     }
   };

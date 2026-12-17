@@ -30,6 +30,7 @@ backend:
   env:
     port: "5000"
     storageMode: "postgres"
+    jwtSecret: "freshmart-helm-jwt-secret"
   resources:
     requests:
       cpu: 100m

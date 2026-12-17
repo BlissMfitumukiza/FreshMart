@@ -87,6 +87,17 @@ CREATE TABLE IF NOT EXISTS purchase_orders (
   received_at TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS users (
+  id SERIAL PRIMARY KEY,
+  full_name VARCHAR(120) NOT NULL,
+  email VARCHAR(150) UNIQUE NOT NULL,
+  password_hash VARCHAR(255) NOT NULL,
+  role VARCHAR(20) NOT NULL CHECK (role IN ('admin', 'manager', 'cashier')),
+  branch_id INTEGER REFERENCES branches(id) ON DELETE SET NULL,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Seed 3 Kigali branches
 INSERT INTO branches (code, name, location, phone) VALUES
   ('KGL-HT', 'FreshMart Kigali Heights', 'KG 7 Ave, Kimihurura, Kigali', '+250 788 100 101'),
@@ -150,3 +161,12 @@ SELECT 'PO-2026-002', b.id, s.id, p.id, 50, 1200, 60000, 'RECEIVED', CURRENT_TIM
 FROM branches b, suppliers s, products p
 WHERE b.code = 'KGL-HT' AND s.id = p.supplier_id AND p.sku = 'FM-1001'
 ON CONFLICT (po_number) DO NOTHING;
+
+-- Seed system administrator, branch managers, and cashiers (passwords hashed with bcrypt)
+INSERT INTO users (full_name, email, password_hash, role, branch_id, is_active) VALUES
+  ('FreshMart System Admin', 'admin@freshmart.rw', '$2a$10$pgijB7bitLrffQd4DRcMV.4z9U.PSLcNg1a2VbHTO2UKkMulcPe0K', 'admin', NULL, TRUE),
+  ('Aline Mukamana (Kigali Heights)', 'kigaliheights@freshmart.rw', '$2a$10$pO7dqysxqBLhs1APfDUxe.nNIaoD/KKia4LXNeRV1iF/e.REj4wBi', 'manager', 1, TRUE),
+  ('David Kayitare (Kimironko)', 'kimironko@freshmart.rw', '$2a$10$pO7dqysxqBLhs1APfDUxe.nNIaoD/KKia4LXNeRV1iF/e.REj4wBi', 'manager', 2, TRUE),
+  ('Sandrine Uwimana (Nyabugogo)', 'nyabugogo@freshmart.rw', '$2a$10$pO7dqysxqBLhs1APfDUxe.nNIaoD/KKia4LXNeRV1iF/e.REj4wBi', 'manager', 3, TRUE),
+  ('Jean Claude (Cashier Heights)', 'cashier.ht@freshmart.rw', '$2a$10$zjjmmoQR552.cyPJsSmryOgXnYD5nNNlDB9kVXC5XA6qh7Coau2n2', 'cashier', 1, TRUE)
+ON CONFLICT (email) DO NOTHING;

@@ -1,14 +1,27 @@
+import { authStorage } from '../services/authService';
+
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api';
 
+let unauthorizedHandler = null;
+
+export function setUnauthorizedHandler(fn) {
+  unauthorizedHandler = fn;
+}
+
 async function request(path, options = {}) {
+  const token = authStorage.getToken();
   const res = await fetch(`${API_BASE}${path}`, {
     headers: {
       'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(options.headers || {})
     },
     ...options
   });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && path !== '/auth/login' && unauthorizedHandler) {
+    unauthorizedHandler();
+  }
   if (!res.ok) {
     throw new Error(data.error || `Request failed (${res.status})`);
   }
@@ -17,7 +30,20 @@ async function request(path, options = {}) {
 
 export const api = {
   getHealth: () => request('/health'),
+  login: (credentials) => request('/auth/login', { method: 'POST', body: JSON.stringify(credentials) }),
+  logout: () => request('/auth/logout', { method: 'POST' }),
+  getMe: () => request('/auth/me'),
+
   getBranches: () => request('/branches'),
+  getBranchDashboard: (branchId) => request(`/branch/dashboard${branchId ? `?branchId=${branchId}` : ''}`),
+
+  getAdminDashboard: () => request('/admin/dashboard'),
+  getAdminUsers: () => request('/admin/users'),
+  createAdminUser: (payload) => request('/admin/users', { method: 'POST', body: JSON.stringify(payload) }),
+  updateAdminUser: (id, payload) => request(`/admin/users/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteAdminUser: (id) => request(`/admin/users/${id}`, { method: 'DELETE' }),
+  createBranch: (payload) => request('/admin/branches', { method: 'POST', body: JSON.stringify(payload) }),
+
   getInventory: (branchId) => request(`/inventory?branchId=${branchId}`),
   createProduct: (payload) => request('/products', { method: 'POST', body: JSON.stringify(payload) }),
   adjustInventory: (branchId, productId, payload) =>

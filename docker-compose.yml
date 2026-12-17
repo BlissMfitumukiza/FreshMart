@@ -35,6 +35,7 @@ services:
       DB_NAME: ${POSTGRES_DB:-freshmart}
       DB_USER: ${POSTGRES_USER:-freshmart}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-freshmart123}
+      JWT_SECRET: ${JWT_SECRET:-freshmart-compose-jwt-secret}
     ports:
       - "5000:5000"
     depends_on:
