@@ -27,6 +27,10 @@ pipeline {
     buildDiscarder(logRotator(numToKeepStr: '15'))
   }
 
+  triggers {
+    githubPush()
+  }
+
   parameters {
     booleanParam(
       name: 'DEPLOY_TO_SYSTEM',
