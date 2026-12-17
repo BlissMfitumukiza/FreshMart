@@ -40,9 +40,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Resolve release version
+      - name: Resolve release metadata
         id: meta
         run: |
+          OWNER_LC=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          echo "OWNER_LC=${OWNER_LC}" >> "$GITHUB_OUTPUT"
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "VERSION=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
           else
@@ -65,8 +67,8 @@ jobs:
           context: ./backend
           push: true
           tags: |
-            ghcr.io/${{ github.repository_owner }}/freshmart-backend:${{ steps.meta.outputs.VERSION }}
-            ghcr.io/${{ github.repository_owner }}/freshmart-backend:latest
+            ghcr.io/${{ steps.meta.outputs.OWNER_LC }}/freshmart-backend:${{ steps.meta.outputs.VERSION }}
+            ghcr.io/${{ steps.meta.outputs.OWNER_LC }}/freshmart-backend:latest
 
       - name: Build and push frontend image
         uses: docker/build-push-action@v6
@@ -74,13 +76,11 @@ jobs:
           context: ./frontend
           push: true
           tags: |
-            ghcr.io/${{ github.repository_owner }}/freshmart-frontend:${{ steps.meta.outputs.VERSION }}
-            ghcr.io/${{ github.repository_owner }}/freshmart-frontend:latest
+            ghcr.io/${{ steps.meta.outputs.OWNER_LC }}/freshmart-frontend:${{ steps.meta.outputs.VERSION }}
+            ghcr.io/${{ steps.meta.outputs.OWNER_LC }}/freshmart-frontend:latest
 
       - name: Install Helm and package chart
         uses: azure/setup-helm@v4
-        with:
-          version: 'v4.3.3'
 
       - name: Package FreshMart Helm chart
         run: |
