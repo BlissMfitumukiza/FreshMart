@@ -145,7 +145,7 @@ pipeline {
 
     stage('Deploy to System') {
       when {
-        expression { return params.DEPLOY_TO_SYSTEM }
+        expression { return params.DEPLOY_TO_SYSTEM != false }
       }
       steps {
         runCmd('docker compose up -d --wait')
@@ -153,7 +153,7 @@ pipeline {
           if (isUnix()) {
             sh 'curl -fsS http://localhost:3000/api/health'
           } else {
-            powershell -Command "(Invoke-RestMethod -Uri 'http://localhost:3000/api/health').status"
+            bat 'powershell -NoProfile -Command "(Invoke-RestMethod -Uri http://localhost:3000/api/health).status"'
           }
         }
       }
