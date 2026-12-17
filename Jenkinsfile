@@ -2,7 +2,11 @@ def runCmd(String command) {
   if (isUnix()) {
     sh command
   } else {
-    bat command
+    bat """
+      @echo off
+      set "PATH=%PATH%;C:\\Users\\USER\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin;C:\\Program Files\\Docker\\Docker\\resources\\bin"
+      ${command}
+    """
   }
 }
 
@@ -91,7 +95,7 @@ pipeline {
     stage('Integration Tests (PostgreSQL)') {
       steps {
         script {
-          runCmd('docker compose up -d postgres --wait')
+          runCmd('docker compose -p freshmart up -d postgres --wait')
           dir('backend') {
             if (isUnix()) {
               sh '''
@@ -148,7 +152,7 @@ pipeline {
         expression { return params.DEPLOY_TO_SYSTEM != false }
       }
       steps {
-        runCmd('docker compose up -d --wait')
+        runCmd('docker compose -p freshmart up -d --wait')
         script {
           if (isUnix()) {
             sh 'curl -fsS http://localhost:3000/api/health'
